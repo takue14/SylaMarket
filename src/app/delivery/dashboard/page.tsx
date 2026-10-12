@@ -9,6 +9,7 @@ import { haversineKm } from '@/lib/geo';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useNotification } from '@/context/NotificationContext';
 import { useVisibilityPolling } from '@/hooks/useVisibilityPolling';
+import { formatMoney } from '@/lib/currency';
 
 
 interface OrderItem {
@@ -38,7 +39,13 @@ interface Order {
   orderRef?: string;
   itemCount?: number;
   orderValue?: number;
+  pickupConfirmedAt?: string | null;
+  addressDetails?: string;
+    currency?: string;
   country?: string | null;
+  fulfillment?: string;
+  fulfillmentMode?: 'hub' | 'direct';
+  pickup?: { sellerId: string; name: string; contact: string; lat: number | null; lng: number | null }[];
 }
 
 const SLIDE_COUNT = 3;
@@ -567,7 +574,7 @@ export default function DeliveryDashboard() {
 
         const data = await res.json().catch(() => ({}));
     if (data.requiresDeliveryCode) {
-      const code = prompt('Ask the customer for their 4-digit delivery code:');
+            const code = prompt('Ask the customer for their 6-digit delivery code:');
       if (code) {
         const retryRes = await fetch('/api/orders', {
           method: 'PATCH',
@@ -635,111 +642,136 @@ export default function DeliveryDashboard() {
   };
   const revenueSplit = splitMoney(overallRevenue);
 
-  const renderCard = (order: Order) => (
-    <OrderCard key={order._id}>
-      <CardTop>
-        <CustomerName>
-          <svg viewBox="0 0 24 24">
-            <path d="M16 11c1.66 0 2.99-1.79 2.99-4S17.66 3 16 3s-3 1.79-3 4 1.34 4 3 4zm-8 0c1.66 0 2.99-1.79 2.99-4S9.66 3 8 3 5 4.79 5 7s1.34 4 3 4zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
-          </svg>
-          {order.customerName}
-        </CustomerName>
-        <StatusBadge status={order.status}>{order.status}</StatusBadge>
-      </CardTop>
-
-      <CardMeta>
-        {order.contact} &nbsp;·&nbsp; {order.location}
-      </CardMeta>
-
-            <div>
-        {order.products?.map((item, i) => (
-          <ProductLine key={i}>
-            {item.productName} × {item.quantity}
-          </ProductLine>
-        ))}
-      </div>
-
-            <CardAmount>${order.totalAmount}</CardAmount>
-
-                  {order.driverFee != null && (
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.12)', padding: '4px 10px', borderRadius: 8 }}>
-          Your fee: ${order.driverFee.toFixed(2)}
-          {order.distanceKm != null ? ` · ${order.distanceKm.toFixed(1)} km` : ''}
-          {order.durationMin ? ` · ~${order.durationMin} min` : ''}
-        </div>
-      )}
-
-
-      {order.isSplitPayment && !order.balanceCollected && (
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '4px 10px', borderRadius: 8 }}>
-          Collect ${order.balanceDue?.toFixed(2)} balance (deposit already paid)
-        </div>
-      )}
-
-      <CardActions>
-        {order.status === 'pending' && !order.claimedBy && (
-          <ActionBtn variant="green" onClick={() => claimOrder(order._id)}>
-            Claim Order
-          </ActionBtn>
-        )}
-        {order.status === 'pending' && order.claimedBy && (
-          <>
-            <ActionBtn variant="green" onClick={() => updateStatus(order._id, 'delivered')}>
-              Mark Delivered
-            </ActionBtn>
-            <ActionBtn variant="red" onClick={() => updateStatus(order._id, 'pending')}>
-              Return
-            </ActionBtn>
-          </>
-        )}
-        {order.status === 'inprogress' && (
-          <>
-            <ActionBtn variant="green" onClick={() => updateStatus(order._id, 'delivered')}>
-              Mark Delivered
-            </ActionBtn>
-            <ActionBtn variant="red" onClick={() => updateStatus(order._id, 'pending')}>
-              Return
-            </ActionBtn>
-          </>
-        )}
-        {order.status === 'delivered' && (
-          <>
-            <ActionBtn variant="blue" onClick={() => updateStatus(order._id, 'inprogress')}>
-              Re-open
-            </ActionBtn>
-            <ActionBtn variant="red" onClick={() => updateStatus(order._id, 'pending')}>
-              To Pending
-            </ActionBtn>
-          </>
-        )}
-      </CardActions>
-    </OrderCard>
+  
+  const personIcon = (
+    <svg viewBox="0 0 24 24">
+      <path d="M16 11c1.66 0 2.99-1.79 2.99-4S17.66 3 16 3s-3 1.79-3 4 1.34 4 3 4zm-8 0c1.66 0 2.99-1.79 2.99-4S9.66 3 8 3 5 4.79 5 7s1.34 4 3 4zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
+    </svg>
   );
 
-    const renderPoolCard = (order: Order) => (
+  const feeBox = (order: Order) =>
+    order.driverFee != null && (
+      <div style={{ fontSize: 12, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.12)', padding: '4px 10px', borderRadius: 8 }}>
+        Your fee: {formatMoney(order.driverFee, order.currency)}
+        {order.distanceKm != null ? ` · ${order.distanceKm.toFixed(1)} km` : ''}
+        {order.durationMin ? ` · ~${order.durationMin} min` : ''}
+      </div>
+    );
+
+  const renderCard = (order: Order) => {
+    const instant = order.fulfillmentMode === 'direct';
+    const canDeliver = !instant || !!order.pickupConfirmedAt;
+
+    return (
+      <OrderCard key={order._id}>
+        <CardTop>
+          <CustomerName>
+            {personIcon}
+            {order.customerName}
+          </CustomerName>
+          <StatusBadge status={order.status}>{order.status}</StatusBadge>
+        </CardTop>
+
+        <CardMeta>
+          {order.contact} &nbsp;·&nbsp; {order.location}
+          {order.addressDetails && <><br />🏠 {order.addressDetails}</>}
+        </CardMeta>
+
+        {instant && <div style={{ fontSize: 11, fontWeight: 700, color: '#f59e0b' }}>⚡ INSTANT ORDER</div>}
+
+        {order.pickup?.map((p) => (
+          <div key={p.sellerId} style={{ fontSize: 12, background: 'rgba(245,158,11,0.12)', padding: '8px 10px', borderRadius: 8, color: '#f59e0b', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div>Pick up from <strong>{p.name}</strong></div>
+            <a style={{ color: '#fbbf24', fontWeight: 700 }} href={p.contact.includes('@') ? `mailto:${p.contact}` : `tel:${p.contact}`}>
+              {p.contact.includes('@') ? '✉️' : '📞 Call'} {p.contact}
+            </a>
+            {p.lat != null && p.lng != null && (
+              <a style={{ color: '#fbbf24', fontWeight: 700 }} target="_blank" rel="noreferrer" href={`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`}>
+                🧭 Navigate to seller
+              </a>
+            )}
+          </div>
+        ))}
+
+        <div>
+          {order.products?.map((item, i) => (
+            <ProductLine key={i}>
+              {item.productName} × {item.quantity}
+            </ProductLine>
+          ))}
+        </div>
+
+        <CardAmount>{formatMoney(order.totalAmount, order.currency)}</CardAmount>
+
+        {feeBox(order)}
+
+        {order.isSplitPayment && !order.balanceCollected && (
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#f59e0b', background: 'rgba(245,158,11,0.12)', padding: '4px 10px', borderRadius: 8 }}>
+            Collect {formatMoney(order.balanceDue ?? 0, order.currency)} balance (deposit already paid)
+          </div>
+        )}
+
+        {order.status === 'inprogress' && instant && (
+          <div style={{ fontSize: 12, fontWeight: 700, color: order.pickupConfirmedAt ? '#10b981' : '#f59e0b' }}>
+            {order.pickupConfirmedAt
+              ? '✓ Seller confirmed pickup. Deliver to the customer.'
+              : '⏳ Go to the seller. They will confirm once you collect the order.'}
+          </div>
+        )}
+
+        <CardActions>
+          {order.status === 'inprogress' && !instant && order.fulfillment === 'assigned_to_route' && (
+            <ActionBtn
+              variant="blue"
+              onClick={async () => {
+                await fetch('/api/delivery/pickup', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ orderId: order._id }),
+                });
+                fetchOrders();
+              }}
+            >
+              Collected from hub
+            </ActionBtn>
+          )}
+          {order.status === 'inprogress' && (
+            <>
+              {canDeliver && (
+                <ActionBtn variant="green" onClick={() => updateStatus(order._id, 'delivered')}>
+                  Mark Delivered
+                </ActionBtn>
+              )}
+              <ActionBtn variant="red" onClick={() => updateStatus(order._id, 'pending')}>
+                Return
+              </ActionBtn>
+            </>
+          )}
+        </CardActions>
+      </OrderCard>
+    );
+  };
+
+  const renderPoolCard = (order: Order) => (
     <OrderCard key={order._id}>
       <CardTop>
         <CustomerName>
-          <svg viewBox="0 0 24 24">
-            <path d="M16 11c1.66 0 2.99-1.79 2.99-4S17.66 3 16 3s-3 1.79-3 4 1.34 4 3 4zm-8 0c1.66 0 2.99-1.79 2.99-4S9.66 3 8 3 5 4.79 5 7s1.34 4 3 4zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" />
-          </svg>
+          {personIcon}
           Order {order.orderRef}
         </CustomerName>
         <StatusBadge status="pending">pending</StatusBadge>
       </CardTop>
 
+      {order.fulfillmentMode === 'direct' && (
+        <div style={{ fontSize: 11, fontWeight: 700, color: '#f59e0b' }}>⚡ INSTANT: collect from seller</div>
+      )}
+
       <CardMeta>
-        {order.itemCount} item{order.itemCount === 1 ? '' : 's'} · Order value ${order.orderValue?.toFixed(2)}
+        {order.itemCount} item{order.itemCount === 1 ? '' : 's'} · Order value {formatMoney(order.orderValue ?? 0, order.currency)}
         {order.country ? ` · ${order.country}` : ''}
       </CardMeta>
 
-      {order.driverFee != null && (
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#10b981', background: 'rgba(16,185,129,0.12)', padding: '4px 10px', borderRadius: 8 }}>
-          Your fee: ${order.driverFee.toFixed(2)}
-          {order.distanceKm != null ? ` · ${order.distanceKm.toFixed(1)} km` : ''}
-          {order.durationMin ? ` · ~${order.durationMin} min` : ''}
-        </div>
-      )}
+      {feeBox(order)}
 
       <CardActions>
         <ActionBtn variant="green" onClick={() => claimOrder(order._id)}>
@@ -748,7 +780,7 @@ export default function DeliveryDashboard() {
       </CardActions>
     </OrderCard>
   );
-
+  
   return (
     <Page>
       <AppShell>

@@ -4,10 +4,13 @@ import { useCart } from '@/context/CartContext';
 import Link from 'next/link';
 import styled from 'styled-components';
 import Image from 'next/image';
+import { formatMoney } from '@/lib/currency';
 
 export default function CartPage() {
-  const { cart, removeFromCart, clearCart } = useCart();
+  const { cart, removeFromCart, updateQuantity, clearCart } = useCart();
   const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const cartCurrency = cart[0]?.currency ?? 'USD';
+  const mixedCurrency = new Set(cart.map((i) => i.currency ?? 'USD')).size > 1;
 
   return (
     <PageWrapper>
@@ -52,11 +55,15 @@ export default function CartPage() {
 
                   <ProductInfo>
                     <ProductName>{item.productName}</ProductName>
-                    <ProductMeta>Qty: {item.quantity}</ProductMeta>
+                    <QtyRow>
+                      <QtyBtn aria-label="Decrease" onClick={() => (item.quantity > 1 ? updateQuantity(item._id, item.quantity - 1) : removeFromCart(item._id))}>−</QtyBtn>
+                      <span>{item.quantity}</span>
+                      <QtyBtn aria-label="Increase" onClick={() => updateQuantity(item._id, item.quantity + 1)}>+</QtyBtn>
+                    </QtyRow><ProductMeta>Qty: {item.quantity}</ProductMeta>
                   </ProductInfo>
 
                   <ProductRight>
-                    <ProductPrice>${(item.price * item.quantity).toFixed(2)}</ProductPrice>
+                    <ProductPrice>{formatMoney(item.price * item.quantity, item.currency)}</ProductPrice>
                     <RemoveBtn onClick={() => removeFromCart(item._id)}>Remove</RemoveBtn>
                   </ProductRight>
 
@@ -70,18 +77,23 @@ export default function CartPage() {
             <CardTitle>Order Summary</CardTitle>
 
             <SummaryBody>
+              {mixedCurrency && (
+                <p style={{ color: '#f87171', fontSize: 12, margin: 0 }}>
+                  Your cart has items in different currencies. Remove some to check out.
+                </p>
+              )}
               <SummaryRow>
                 <span>Subtotal</span>
-                <span>${total.toFixed(2)}</span>
+                <span>{formatMoney(total, cartCurrency)}</span>
               </SummaryRow>
               <SummaryRow>
                 <span>Delivery</span>
-                <span style={{ color: '#10b981' }}>Pending</span>
+                                <span>Chosen at checkout</span>
               </SummaryRow>
               <Divider />
               <SummaryRow>
                 <TotalLabel>Total</TotalLabel>
-                <TotalAmount>${total.toFixed(2)}</TotalAmount>
+                <TotalAmount>{formatMoney(total, cartCurrency)}</TotalAmount>
               </SummaryRow>
             </SummaryBody>
 
@@ -212,6 +224,17 @@ const ProductMeta = styled.p`
   font-size: 12px;
   color: var(--text-muted);
   margin: 0;
+`;
+
+const QtyRow = styled.div`
+  display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-primary);
+  span { min-width: 20px; text-align: center; font-weight: 700; }
+`;
+
+const QtyBtn = styled.button`
+  width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--bg-base); color: var(--text-primary); cursor: pointer; font-size: 16px; line-height: 1;
+  &:hover { border-color: var(--accent); color: var(--accent); }
 `;
 
 const ProductRight = styled.div`

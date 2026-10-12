@@ -10,6 +10,7 @@ import ImageCarousel from './ImageCarousel';
 import FullscreenImageViewer from './FullscreenImageViewer';
 import { useTactileFeedback } from '@/hooks/useTactileFeedback';
 import MessageSellerButton from './MessageSellerButton';
+import { formatMoney } from './../lib/currency';
 
 
 interface Review {
@@ -680,12 +681,12 @@ useEffect(() => {
                         {product.salePrice != null && product.salePrice < product.price ? (
               <PriceTag>
                 <span style={{ textDecoration: 'line-through', color: 'var(--text-muted)', fontSize: '0.55em', marginRight: 8 }}>
-                  ${product.price.toFixed(2)}
+                  {formatMoney(product.price, product.currency)}
                 </span>
-                ${product.salePrice.toFixed(2)}
+                {formatMoney(product.salePrice, product.currency)}
               </PriceTag>
             ) : (
-              <PriceTag>${product.price.toFixed(2)}</PriceTag>
+              <PriceTag>{formatMoney(product.price, product.currency)}</PriceTag>
             )}
                         <Description>{product.description || 'No description available.'}</Description>
             <SellerLine>Sold by {product.seller?.businessName || product.seller?.name || 'Unknown seller'}</SellerLine>
@@ -696,7 +697,7 @@ useEffect(() => {
 
 
               <BuyNowWrapper>
-                <div data-tooltip={`Price: $${product.price}`} className="button" onClick={handleBuyNow}>
+                <div data-tooltip={`Price: ${formatMoney(product.price, product.currency)}`} className="button" onClick={handleBuyNow}>
                   <div className="button-wrapper">
                     <div className="text">Buy Now</div>
                     <span className="icon">

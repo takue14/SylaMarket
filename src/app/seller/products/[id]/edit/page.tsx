@@ -3,13 +3,17 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { useNotification } from '@/context/NotificationContext';
-
+import { CURRENCIES } from '@/lib/currency';
 
 const CATEGORIES = ['Home', 'Music', 'Phone', 'Shoes', 'Hats', 'Other'];
 const PAYMENT_OPTIONS = [
   { key: 'cod', label: 'Cash on Delivery' },
   { key: 'ecocash', label: 'EcoCash' },
   { key: 'paynow', label: 'Card / Bank (Paynow)' },
+];
+const DELIVERY_OPTIONS = [
+  { key: 'hub', label: 'Hub delivery (cheaper, consolidated)' },
+  { key: 'instant', label: 'Instant delivery (driver collects from you)' },
 ];
 
 interface OriginalProduct {
@@ -23,6 +27,9 @@ interface OriginalProduct {
   paymentMethods: string[];
   lowStockThreshold: number;
   depositPercentage: number | null;
+  deliveryModes: string[];
+  deliveryContribution: number;
+  currency: string;
 }
 
 export default function EditProductPage() {
@@ -30,7 +37,25 @@ export default function EditProductPage() {
   const router = useRouter();
   const params = useParams();
   const productId = params.id as string;
+
   const [original, setOriginal] = useState<OriginalProduct | null>(null);
+  const [form, setForm] = useState({
+    productName: '',
+    price: '',
+    salePrice: '',
+    category: '',
+    description: '',
+    quantity: '',
+    segment: '',
+    currency: '',
+    paymentMethods: null as string[] | null, // null = unchanged from original
+    deliveryModes: null as string[] | null, // null = unchanged from original
+    deliveryContribution: '',
+    lowStockThreshold: '',
+    depositPercentage: '',
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     fetch(`/api/products/${productId}`)
@@ -50,6 +75,9 @@ export default function EditProductPage() {
           paymentMethods: p.paymentMethods?.length ? p.paymentMethods : ['cod', 'ecocash', 'paynow'],
           lowStockThreshold: p.lowStockThreshold ?? 5,
           depositPercentage: p.depositPercentage ?? null,
+          deliveryModes: p.deliveryModes?.length ? p.deliveryModes : ['hub'],
+          deliveryContribution: p.deliveryContribution ?? 0,
+          currency: p.currency || 'USD',
         });
       })
       .catch(() => {
@@ -57,57 +85,35 @@ export default function EditProductPage() {
       })
       .finally(() => setLoading(false));
   }, [productId, notify]);
-  const [form, setForm] = useState({
-    productName: '',
-    price: '',
-    salePrice: '',
-    category: '',
-    description: '',
-    quantity: '',
-    segment: '',
-    paymentMethods: null as string[] | null, // null = unchanged from original
-    lowStockThreshold: '',
-    depositPercentage: '',
-  });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    fetch(`/api/products/${productId}`)
-      .then((res) => res.json())
-      .then((p) => {
-        setOriginal({
-          productName: p.productName || '',
-          price: p.price ?? 0,
-          salePrice: p.salePrice ?? null,
-          category: p.category || '',
-          description: p.description || '',
-          quantity: p.quantity ?? 0,
-          segment: p.segment || 'dealo',
-          paymentMethods: p.paymentMethods?.length ? p.paymentMethods : ['cod', 'ecocash', 'paynow'],
-          lowStockThreshold: p.lowStockThreshold ?? 5,
-          depositPercentage: p.depositPercentage ?? null,
-        });
-      })
-      .finally(() => setLoading(false));
-  }, [productId]);
 
   const togglePayment = (key: string) => {
     setForm((prev) => {
       const base = prev.paymentMethods ?? original?.paymentMethods ?? [];
-      const has = base.includes(key);
-      const next = has ? base.filter((k) => k !== key) : [...base, key];
+      const next = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
       return { ...prev, paymentMethods: next };
     });
   };
 
+  const toggleDelivery = (key: string) => {
+    setForm((prev) => {
+      const base = prev.deliveryModes ?? original?.deliveryModes ?? [];
+      const next = base.includes(key) ? base.filter((k) => k !== key) : [...base, key];
+      return { ...prev, deliveryModes: next };
+    });
+  };
+
   const activePaymentMethods = form.paymentMethods ?? original?.paymentMethods ?? [];
+  const activeDeliveryModes = form.deliveryModes ?? original?.deliveryModes ?? [];
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!original) return;
     if (activePaymentMethods.length === 0) {
       notify('Select at least one payment method.', 'error');
+      return;
+    }
+    if (activeDeliveryModes.length === 0) {
+      notify('Select at least one delivery option.', 'error');
       return;
     }
     setSaving(true);
@@ -123,7 +129,12 @@ export default function EditProductPage() {
           description: form.description.trim() || original.description,
           quantity: form.quantity.trim() ? parseInt(form.quantity) : original.quantity,
           segment: form.segment || original.segment,
+          currency: form.currency || original.currency,
           paymentMethods: activePaymentMethods,
+          deliveryModes: activeDeliveryModes,
+          deliveryContribution: form.deliveryContribution.trim()
+            ? parseFloat(form.deliveryContribution)
+            : original.deliveryContribution,
           lowStockThreshold: form.lowStockThreshold.trim() ? parseInt(form.lowStockThreshold) : original.lowStockThreshold,
           depositPercentage: form.depositPercentage.trim() ? parseInt(form.depositPercentage) : original.depositPercentage,
         }),
@@ -157,12 +168,22 @@ export default function EditProductPage() {
         </label>
 
         <label style={label}>
+          Currency (current: {original.currency})
+          <select style={input} value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value })}>
+            <option value="">Keep current</option>
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
+            ))}
+          </select>
+        </label>
+
+        <label style={label}>
           Price
           <input style={input} type="number" min="0" step="0.01" placeholder={String(original.price)} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
         </label>
 
         <label style={label}>
-          Sale price (leave blank to keep {original.salePrice != null ? `$${original.salePrice}` : 'no discount'})
+          Sale price (leave blank to keep {original.salePrice != null ? original.salePrice : 'no discount'})
           <input style={input} type="number" min="0" step="0.01" placeholder={original.salePrice != null ? String(original.salePrice) : 'No current sale price'} value={form.salePrice} onChange={(e) => setForm({ ...form, salePrice: e.target.value })} />
         </label>
 
@@ -204,6 +225,23 @@ export default function EditProductPage() {
           Split-payment deposit % (leave blank to keep {original.depositPercentage != null ? `${original.depositPercentage}%` : 'disabled'})
           <input style={input} type="number" min="1" max="99" placeholder={original.depositPercentage != null ? String(original.depositPercentage) : 'Not offered'} value={form.depositPercentage} onChange={(e) => setForm({ ...form, depositPercentage: e.target.value })} />
         </label>
+
+        <label style={label}>
+          Delivery contribution per item (current: {original.deliveryContribution.toFixed(2)})
+          <input style={input} type="number" min="0" step="0.01" placeholder={String(original.deliveryContribution)} value={form.deliveryContribution} onChange={(e) => setForm({ ...form, deliveryContribution: e.target.value })} />
+        </label>
+
+        <div style={label}>
+          Delivery options
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
+            {DELIVERY_OPTIONS.map((opt) => (
+              <label key={opt.key} style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 400, color: 'var(--text-primary)' }}>
+                <input type="checkbox" checked={activeDeliveryModes.includes(opt.key)} onChange={() => toggleDelivery(opt.key)} />
+                {opt.label}
+              </label>
+            ))}
+          </div>
+        </div>
 
         <div style={label}>
           Accepted payment methods

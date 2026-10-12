@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import FeedbackReview from '@/components/FeedbackReview';
 
 interface SocialLink {
   name: string;
@@ -136,6 +137,7 @@ Where Nomad creates the broader ecosystem and infrastructure, Dealo specializes 
           </div>
           <p className="handle">@nomad_systems</p>
           <p className="phone">+263 775 580 320</p>
+          <FeedbackReview />
           <div className="lowerdev"></div>
         </div>
       </div>

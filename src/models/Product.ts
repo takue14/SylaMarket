@@ -27,6 +27,7 @@ const productSchema = new mongoose.Schema({
     default: ['cod', 'ecocash', 'paynow'], // existing products default to accepting everything
   },
     deliveryModes: { type: [String], enum: ['hub', 'instant'], default: ['hub'] },
+      currency: { type: String, default: 'USD' },
   deliveryContribution: { type: Number, default: 0, min: 0 },
   lowStockThreshold: { type: Number, default: 5 },
   segment: { type: String, enum: ['dealo', 'dealo-fresh'], default: 'dealo' }, // NEW
@@ -44,4 +45,4 @@ customerDeliveryFee: { type: Number, default: 0.5, min: 0 },
 productSchema.index({ location: '2dsphere' });
 const Product = mongoose.models.Product || mongoose.model('Product', productSchema);
 
-export default Product;
+export default mongoose.models.Product

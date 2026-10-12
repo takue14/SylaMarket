@@ -102,6 +102,7 @@ export async function GET(req: NextRequest) {
       durationMin: m ? Math.round(m.durationMin) : null,
       driverFee: fee,
       fulfillmentMode: o.fulfillmentMode ?? 'hub',
+      currency: (o.currency as string) ?? 'USD',
       status: 'pending',
       claimedBy: null,
       createdAt: o.createdAt,

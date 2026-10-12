@@ -11,7 +11,8 @@ export interface DeliverySettingsValues {
   commissionRate: number;
   customerDeliveryFee: number;
   instantBaseFee: number;
-  instantPerItemFee: number;
+    instantPerItemFee: number;
+  currencyRates: Record<string, number>;
 }
 
 export const DEFAULT_SETTINGS: DeliverySettingsValues = {
@@ -24,7 +25,8 @@ export const DEFAULT_SETTINGS: DeliverySettingsValues = {
   commissionRate: 0.08,
   customerDeliveryFee: 0.5,
   instantBaseFee: 2,
-  instantPerItemFee: 0.5,
+    instantPerItemFee: 0.5,
+  currencyRates: {},
 };
 
 export async function getDeliverySettings(): Promise<DeliverySettingsValues> {

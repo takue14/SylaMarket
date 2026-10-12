@@ -24,6 +24,9 @@ import {
   DELIVERY_CODE_MAX_ATTEMPTS,
 } from '@/lib/deliveryCode';
 
+import { isCurrency } from '@/lib/currency';
+
+
 interface CartLineInput {
   productId: string;
   quantity: number;
@@ -52,7 +55,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const {
       customerName, contact, location, products, paymentMethod,
-      deliveryCoords: clientCoords, deliveryMode,
+           deliveryCoords: clientCoords, deliveryMode, addressDetails,
     } = body as {
       customerName: string;
       contact: string;
@@ -61,6 +64,7 @@ export async function POST(req: NextRequest) {
       paymentMethod: 'cod' | 'ecocash' | 'paynow';
       deliveryCoords?: { lat: number; lng: number };
       deliveryMode?: 'hub' | 'instant';
+      addressDetails?: string;
     };
 
     if (!['cod', 'ecocash', 'paynow'].includes(paymentMethod)) {
@@ -71,6 +75,9 @@ export async function POST(req: NextRequest) {
     }
     if (!customerName?.trim() || !contact?.trim() || !location?.trim() || !Array.isArray(products) || !products.length) {
       return NextResponse.json({ message: 'Missing required fields' }, { status: 400 });
+    }
+        if (!String(addressDetails ?? '').trim()) {
+      return NextResponse.json({ message: 'Add your apartment name or house number.' }, { status: 400 });
     }
     if (products.length > 50) {
       return NextResponse.json({ message: 'Too many items in one order.' }, { status: 400 });
@@ -105,7 +112,8 @@ export async function POST(req: NextRequest) {
           productName: string;
           quantity: number;
           price: number;
-          deliveryContribution: number;
+                   deliveryContribution: number;
+          currency: string;
         }> = [];
 
         for (const line of products) {
@@ -144,9 +152,28 @@ export async function POST(req: NextRequest) {
             productName: updated.productName,
             quantity: line.quantity,
             price: updated.price,
-            deliveryContribution: updated.deliveryContribution ?? 0,
+                        deliveryContribution: updated.deliveryContribution ?? 0,
+            currency: isCurrency(updated.currency) ? updated.currency : 'USD',
           });
         }
+
+        if (new Set(orderItems.map((i) => i.currency)).size > 1) {
+          throw new OrderRuleError('Your cart has items in different currencies. Check out each currency separately.');
+        }
+        const orderCurrency = orderItems[0].currency;
+        const fxRate = orderCurrency === 'USD' ? 1 : pricingSettings.currencyRates?.[orderCurrency];
+        if (!fxRate) {
+          throw new OrderRuleError(`Delivery pricing is not set up for ${orderCurrency} yet.`);
+        }
+        if (paymentMethod !== 'cod' && orderCurrency !== 'USD') {
+          throw new OrderRuleError('Online payment is only available for USD items. Choose Cash on Delivery.');
+        }
+        const localSettings = {
+          commissionRate: pricingSettings.commissionRate,
+          customerDeliveryFee: pricingSettings.customerDeliveryFee * fxRate,
+          instantBaseFee: pricingSettings.instantBaseFee * fxRate,
+          instantPerItemFee: pricingSettings.instantPerItemFee * fxRate,
+        };
 
         // Instant = the driver collects straight from the seller, so one seller per order.
         if (deliveryMode === 'instant' && new Set(orderItems.map((i) => i.seller)).size > 1) {
@@ -155,7 +182,7 @@ export async function POST(req: NextRequest) {
 
         const priced = priceOrder(
           orderItems.map((i) => ({ price: i.price, quantity: i.quantity, deliveryContribution: i.deliveryContribution })),
-          pricingSettings,
+                    localSettings,
           deliveryMode
         );
         const totalAmount = priced.total;
@@ -173,7 +200,12 @@ export async function POST(req: NextRequest) {
           const productDocs = await Product.find({ _id: { $in: orderItems.map((i) => i.product) } })
             .select('_id depositPercentage')
             .session(mongoSession);
-          const pctById = new Map(productDocs.map((p) => [p._id.toString(), p.depositPercentage]));
+          const pctById = new Map<string, number | null | undefined>(
+            productDocs.map((p: { _id: { toString(): string }; depositPercentage?: number | null }) => [
+              p._id.toString(),
+              p.depositPercentage,
+            ])
+          );
 
           depositAmount = orderItems.reduce((sum, item) => {
             const pct = pctById.get(item.product);
@@ -194,7 +226,8 @@ export async function POST(req: NextRequest) {
               customerName: customerName.trim(),
               contact: contact.trim(),
               location: location.trim(),
-              country: orderCountry,
+                            country: orderCountry,
+              addressDetails: String(addressDetails ?? '').trim().slice(0, 120),
               deliveryCoords,
               products: itemsWithMoney,
               totalAmount,
@@ -207,6 +240,8 @@ export async function POST(req: NextRequest) {
               paymentStatus:
                 paymentMethod === 'cod' ? 'cod_pending' : depositAmount > 0 ? 'deposit_paid' : 'awaiting_payment',
               estimatedMinutes: null,
+                            currency: orderCurrency,
+              fxRate,
               deliveryFee: priced.deliveryFee,
               driverPay: priced.driverPay,
               fulfillmentMode: deliveryMode === 'instant' ? 'direct' : 'hub',
@@ -452,7 +487,22 @@ export async function PATCH(req: NextRequest) {
         link: '/customer/dashboard',
       }).catch((err) => console.error('Notification failed (non-fatal):', err));
 
+      if (order.fulfillmentMode === 'direct') {
+        const sellerIds = [...new Set(order.products.map((p: { seller: { toString: () => string } }) => p.seller.toString()))];
+        await Promise.all(
+          sellerIds.map((sid) =>
+            createNotification({
+              userId: sid as string, role: 'seller', type: 'driver_assigned', title: 'Driver on the way',
+              message: `A driver is coming to collect order #${order._id.toString().slice(-6)}. Confirm in Orders once they have it.`,
+              link: '/seller/orders',
+            })
+          )
+        ).catch(() => {});
+      }
+
       // Instant orders: the driver goes to the seller, so reveal pickup details now (and only now).
+
+
       const pickup = order.fulfillmentMode === 'direct' ? await getPickupDetails(order.products) : [];
       return NextResponse.json({ ...order.toObject(), pickup });
     }
@@ -465,7 +515,15 @@ export async function PATCH(req: NextRequest) {
       }
       const previousStatus = order.status;
 
+      if (status === 'delivered' && order.fulfillmentMode === 'direct' && !order.pickupConfirmedAt) {
+        return NextResponse.json(
+          { message: 'The seller has not confirmed they handed you this order yet.' },
+          { status: 409 }
+        );
+      }
+
       // The lifecycle only moves forward, so a delivered order is final.
+
       if (previousStatus === 'delivered') {
         return NextResponse.json({ message: 'A delivered order cannot be changed.' }, { status: 409 });
       }
@@ -567,8 +625,10 @@ export async function PATCH(req: NextRequest) {
         try {
           let fee: number = order.driverFee;
           if (fee == null) {
-            fee = computeDriverFee(order.driverDistanceKm ?? 0, order.totalAmount, await getDeliverySettings());
+                        fee = computeDriverFee(order.driverDistanceKm ?? 0, order.totalAmount, await getDeliverySettings());
           }
+          // Earnings are recorded in USD so weekly payouts stay in one currency.
+          fee = Math.round((fee / (order.fxRate || 1)) * 100) / 100;
           const now = new Date();
           await DriverEarning.updateOne(
             { order: order._id },

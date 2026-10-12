@@ -7,5 +7,6 @@ export async function GET() {
     hubFee: s.customerDeliveryFee,
     instantBaseFee: s.instantBaseFee,
     instantPerItemFee: s.instantPerItemFee,
+    currencyRates: s.currencyRates,
   });
 }

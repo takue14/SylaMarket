@@ -316,7 +316,7 @@ export default function HomeClient({
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [priceRange, setPriceRange] = useState<[number, number]>([0, 1000]);
   const [minRating, setMinRating] = useState(0);
-  const [sortBy, setSortBy] = useState('newest');
+    const [sortBy, setSortBy] = useState('nearest');
   const [recommended, setRecommended] = useState<Product[]>([]);
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [ads, setAds] = useState<AdItem[]>([]);
@@ -487,7 +487,8 @@ const [activeCategoryModal, setActiveCategoryModal] = useState<string | null>(nu
     filtered = filtered.filter(p => p.price >= priceRange[0] && p.price <= priceRange[1]);
     if (sortBy === 'price-low')       filtered.sort((a, b) => a.price - b.price);
     else if (sortBy === 'price-high') filtered.sort((a, b) => b.price - a.price);
-    else filtered.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    else if (sortBy === 'newest') filtered.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    // 'nearest': keep the server's order, which is already sorted by distance
     return filtered;
   }, [products, searchQuery, selectedCategories, priceRange, sortBy]);
 
@@ -517,7 +518,7 @@ const [activeCategoryModal, setActiveCategoryModal] = useState<string | null>(nu
     setSelectedCategories([]);
     setPriceRange([0, 1000]);
     setMinRating(0);
-    setSortBy('newest');
+    setSortBy('nearest');
   };
 
   const openModal = (product: Product) => setSelectedProduct(product);

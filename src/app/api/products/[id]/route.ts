@@ -34,6 +34,7 @@ export async function PATCH(
       'depositPercentage',
       'deliveryModes',
       'deliveryContribution',
+      'currency',
     ];
     const updates: Record<string, unknown> = {};
     for (const key of allowedFields) {

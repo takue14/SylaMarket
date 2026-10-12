@@ -6,6 +6,7 @@ import { Seller } from '@/models/Seller';
 import cloudinary from '@/lib/cloudinary';
 import type { UploadApiResponse } from 'cloudinary';
 import { getSession } from '@/lib/session';
+import { isCurrency, defaultCurrencyForCountry } from '@/lib/currency';
 
 export async function POST(req: NextRequest) {
   try {
@@ -122,6 +123,9 @@ export async function POST(req: NextRequest) {
       paymentMethods,
       deliveryModes,
       deliveryContribution,
+      currency: isCurrency(String(formData.get('currency') || '').toUpperCase())
+        ? String(formData.get('currency')).toUpperCase()
+        : defaultCurrencyForCountry(seller.country),
     });
 
     return NextResponse.json(newProduct, { status: 201 });

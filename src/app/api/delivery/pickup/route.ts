@@ -15,9 +15,12 @@ export async function POST(req: NextRequest) {
   }
 
   await connectToDB();
-  const order = await Order.findOne({ _id: orderId, claimedBy: session.id, status: 'inprogress' }).select('_id');
+  const order = await Order.findOne({ _id: orderId, claimedBy: session.id, status: 'inprogress' }).select('_id fulfillmentMode');
   if (!order) return NextResponse.json({ message: 'Not your active order.' }, { status: 403 });
-
+  if (order.fulfillmentMode === 'direct') {
+    return NextResponse.json({ message: 'For instant orders the seller confirms your pickup.' }, { status: 409 });
+  }
+  
   const done = await advanceFulfillment(
     orderId,
     'out_for_delivery',

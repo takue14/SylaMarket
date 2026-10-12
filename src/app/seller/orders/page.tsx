@@ -15,6 +15,8 @@ interface SellerOrder {
   _id: string;
   fulfillment: string;
   fulfillmentMode: 'hub' | 'direct';
+  claimedBy?: string | null;
+  pickupConfirmedAt?: string | null;
   createdAt: string;
   products: Line[];
 }
@@ -68,6 +70,20 @@ export default function SellerOrdersPage() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) notify(data.message || 'Could not update the order.', 'error');
+    await load();
+    setBusy(null);
+  };
+
+  const confirmPickup = async (orderId: string) => {
+    if (!confirm('Confirm the driver has collected this order from you?')) return;
+    setBusy(orderId);
+    const res = await fetch('/api/seller/orders/confirm-pickup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) notify(data.message || 'Could not confirm.', 'error');
     await load();
     setBusy(null);
   };
@@ -130,6 +146,15 @@ export default function SellerOrdersPage() {
               {STATUS_TEXT[status] ?? status}
               {instant && status === 'ready' && ' — a driver will collect it from you'}
             </div>
+
+                        {instant && o.claimedBy && !o.pickupConfirmedAt && (
+              <button disabled={busy === o._id} onClick={() => confirmPickup(o._id)} style={{ ...primaryBtn, background: '#10b981', marginBottom: 8 }}>
+                A driver is here: confirm they collected it
+              </button>
+            )}
+            {instant && o.pickupConfirmedAt && (
+              <div style={{ fontSize: 12, color: '#10b981', fontWeight: 700 }}>✓ Collected by driver</div>
+            )}
 
             {canAct && (
               <button disabled={busy === o._id} onClick={() => act(o._id, next.action)} style={primaryBtn}>

@@ -5,6 +5,7 @@ import { useState ,useEffect} from 'react';
 import styled, { keyframes } from 'styled-components';
 import { CartItem } from '@/context/CartContext';
 import MapLocationPicker from '@/components/MapLocationPicker';
+import { formatMoney, symbolOf } from '@/lib/currency';
 
 
 
@@ -18,13 +19,14 @@ export default function Checkout() {
   const [loading, setLoading] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [contact, setContact] = useState('');
-    const [location, setLocation] = useState('');
+      const [location, setLocation] = useState('');
+  const [addressDetails, setAddressDetails] = useState('');
   const [deliveryCoords, setDeliveryCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [showMapPicker, setShowMapPicker] = useState(false);
     const [selectedPayment, setSelectedPayment] = useState('Cash on Delivery');
     const [wantsSplitPayment, setWantsSplitPayment] = useState(false);
   const [deliveryMode, setDeliveryMode] = useState<'hub' | 'instant'>('hub');
-  const [fees, setFees] = useState({ hubFee: 0.5, instantBaseFee: 2, instantPerItemFee: 0.5 });
+  const [fees, setFees] = useState({ hubFee: 0.5, instantBaseFee: 2, instantPerItemFee: 0.5, currencyRates: {} as Record<string, number> });
 
   useEffect(() => {
     fetch('/api/delivery/fees')
@@ -36,11 +38,14 @@ export default function Checkout() {
   // Only payment methods every item in the cart supports remain selectable —
   // the rest render blurred/disabled instead of being hidden, so the buyer
   // understands *why* an option isn't available.
-  const allowedMethods = cart.reduce<Set<string>>((acc, item, i) => {
+  const cartCurrency = cart[0]?.currency ?? 'USD';
+  const baseAllowed = cart.reduce<Set<string>>((acc, item, i) => {
     const itemMethods = new Set(item.paymentMethods?.length ? item.paymentMethods : ['cod', 'ecocash', 'paynow']);
     if (i === 0) return itemMethods;
     return new Set([...acc].filter((m) => itemMethods.has(m)));
   }, new Set());
+  // Online payment is USD-only for now; other currencies are Cash on Delivery.
+  const allowedMethods: Set<string> = cartCurrency === 'USD' ? baseAllowed : new Set(['cod']);
 
     // Each cart line calculates its own deposit independently — a mixed
   // cart of items with different (or no) deposit rules is fine now.
@@ -87,11 +92,13 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
   const hubOk = cart.every((i) => modesFor(i).includes('hub'));
   const instantOk = cart.every((i) => modesFor(i).includes('instant')) && sellerIds.size === 1;
   const units = cart.reduce((a, i) => a + i.quantity, 0);
-  const hubFeeAmount = fees.hubFee;
-  const instantFeeAmount = fees.instantBaseFee + fees.instantPerItemFee * units;
+  const rate = cartCurrency === 'USD' ? 1 : fees.currencyRates?.[cartCurrency] ?? 1;
+  const hubFeeAmount = fees.hubFee * rate;
+  const instantFeeAmount = (fees.instantBaseFee + fees.instantPerItemFee * units) * rate;
   const deliveryFee = deliveryMode === 'instant' ? instantFeeAmount : hubFeeAmount;
   const grandTotal = totalAmount + deliveryFee;
-  const canOrder = hubOk || instantOk;
+  const mixedCurrency = new Set(cart.map((i) => i.currency ?? 'USD')).size > 1;
+  const canOrder = (hubOk || instantOk) && !mixedCurrency;
 
   const totalDeposit = lineDeposits.reduce((sum, l) => sum + l.deposit, 0);
   const totalBalance = grandTotal - totalDeposit;
@@ -109,6 +116,10 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
         if (!customerName.trim() || !contact.trim() || !location.trim()) {
       alert('Please fill in Name, Contact and Location');
       return;
+    }
+    if (!addressDetails.trim()) {
+      alert('Please add your apartment name or house number so the driver can find you.');
+            return;
     }
     if (!canOrder) {
       alert('Your cart mixes items that cannot be delivered the same way. Remove some items or check out separately.');
@@ -130,7 +141,8 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
       contact: contact.trim(),
       location: location.trim(),
       paymentMethod: methodMap[selectedPayment] || 'cod',
-            isSplitPayment: splitPaymentEligible && wantsSplitPayment,
+                  isSplitPayment: splitPaymentEligible && wantsSplitPayment,
+      addressDetails: addressDetails.trim(),
       deliveryMode,
       deliveryCoords: deliveryCoords ?? undefined,
       products: cart.map((item) => ({
@@ -259,11 +271,11 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
               <p>Total amount to pay</p>
             </div>
 
-            <div className="currency-tag">USD</div>
+            <div className="currency-tag">{cartCurrency}</div>
 
             {/* FIX: dollar sign now baseline-aligned with digits */}
             <div className="amount-wrapper">
-              <span className="dollar">$</span>
+              <span className="dollar">{symbolOf(cartCurrency)}</span>
                             <h1 className="amount">{grandTotal.toFixed(2)}</h1>
             </div>
 
@@ -295,7 +307,7 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                     }}
                   >
                     <div style={{ fontWeight: 700, fontSize: 13 }}>{label}</div>
-                    <div style={{ fontSize: 12 }}>${fee.toFixed(2)}</div>
+                    <div style={{ fontSize: 12 }}>{formatMoney(fee, cartCurrency)}</div>
                   </button>
                 ))}
               </div>
@@ -339,7 +351,7 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                             {splitPaymentEligible && selectedPayment !== 'Cash on Delivery' && (
                 <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, padding: '0 20px', color: '#fff', fontSize: 13 }}>
                   <input type="checkbox" checked={wantsSplitPayment} onChange={(e) => setWantsSplitPayment(e.target.checked)} />
-                  Pay ${totalDeposit.toFixed(2)} now, ${totalBalance.toFixed(2)} on delivery
+                  Pay {formatMoney(totalDeposit, cartCurrency)} now, {formatMoney(totalBalance, cartCurrency)} on delivery
                 </label>
               )}
               <div className="center-handle" />
@@ -359,18 +371,32 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                   onChange={(e) => setCustomerName(e.target.value)}
                 />
               </div>
-                            <div className="input-box" style={{ flexDirection: 'column', alignItems: 'flex-start', height: 'auto', padding: '12px 16px', gap: 6 }}>
-                
-                <input
-                  type="text"
-                  placeholder="Location"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  style={{ width: '100%' }}
-                />
-                <button type="button" onClick={() => setShowMapPicker(true)} className="map-picker-btn">
+                                         <div>
+                <div className="field-label">📍 Delivery location</div>
+                <div className="input-box">
+                  <input
+                    type="text"
+                    placeholder="Street, area or town"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                  />
+                </div>
+                <button type="button" onClick={() => setShowMapPicker(true)} className="map-picker-btn" style={{ marginTop: 8 }}>
                   Pick exact location on map
                 </button>
+              </div>
+
+              <div>
+                <div className="field-label">🏠 Apartment / house number (required)</div>
+                <div className="input-box">
+                  <input
+                    type="text"
+                    placeholder="e.g. Flat 4B, Sunrise Court"
+                    value={addressDetails}
+                    onChange={(e) => setAddressDetails(e.target.value)}
+                  />
+                </div>
+                <div className="field-hint">The driver uses this to find your door.</div>
               </div>
 
               {showMapPicker && (
@@ -420,7 +446,7 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                   {/* FIX: price + Buy Now button on the right */}
                   <div className="product-right">
                     <div className="product-price">
-                      ${(item.price * item.quantity).toFixed(2)}
+                      {formatMoney(item.price * item.quantity, cartCurrency)}
                     </div>
                     
                   </div>
@@ -504,7 +530,7 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                       cursor: ok ? 'pointer' : 'not-allowed',
                     }}
                   >
-                    {label} · ${fee.toFixed(2)}
+                    {label} · {formatMoney(fee, cartCurrency)}
                   </button>
                 ))}
               </div>
@@ -521,8 +547,9 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                 onChange={(e) => setContact(e.target.value)}
                 className="input_field"
               />
-                            <input
-                placeholder="Delivery Location"
+                                     <div style={{ fontSize: 12, fontWeight: 700, color: '#111' }}>📍 Delivery location</div>
+              <input
+                placeholder="Street, area or town"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 className="input_field"
@@ -532,8 +559,16 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
                 onClick={() => setShowMapPicker(true)}
                 style={{ alignSelf: 'flex-start', background: 'transparent', border: 'none', color: '#8B5CF6', fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}
               >
-                📍 Pick exact location on map
+                Pick exact location on map
               </button>
+
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#111', marginTop: 6 }}>🏠 Apartment / house number (required)</div>
+              <input
+                placeholder="e.g. Flat 4B, Sunrise Court"
+                value={addressDetails}
+                onChange={(e) => setAddressDetails(e.target.value)}
+                className="input_field"
+              />
             </div>
           </div>
 
@@ -553,7 +588,7 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
 />
                     <div>
                       <span>{item.productName}</span>
-                      <p className="product-pc-qty">{item.quantity} × ${item.price}</p>
+                      <p className="product-pc-qty">{item.quantity} × {formatMoney(item.price, cartCurrency)}</p>
                     </div>
                   </div>
 
@@ -575,15 +610,15 @@ const def = (data as SavedAddress[])?.find((a) => a.isDefault);
             <label className="title">Summary</label>
                         <div className="details">
               <span>Items:</span>
-              <span>${totalAmount.toFixed(2)}</span>
+              <span>{formatMoney(totalAmount, cartCurrency)}</span>
             </div>
             <div className="details">
               <span>Delivery ({deliveryMode}):</span>
-              <span>${deliveryFee.toFixed(2)}</span>
+              <span>{formatMoney(deliveryFee, cartCurrency)}</span>
             </div>
             <div className="details">
               <span>Total:</span>
-              <span>${grandTotal.toFixed(2)}</span>
+              <span>{formatMoney(grandTotal, cartCurrency)}</span>
             </div>
             <div className="checkout--footer">
               <button onClick={handlePlaceOrder} disabled={loading} className="checkout-btn">
@@ -804,7 +839,18 @@ const StyledWrapper = styled.div`
     border: 1.5px solid #8B5CF6;
     box-shadow: 0 0 0 3px rgba(139,92,246,0.08);
   }
-      .map-picker-btn {
+      .field-label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #111;
+    margin: 0 0 6px 4px;
+  }
+  .field-hint {
+    font-size: 11.5px;
+    color: #888;
+    margin: 6px 0 0 4px;
+  }
+  .map-picker-btn {
     background: transparent;
     border: none;
     color: #8B5CF6;

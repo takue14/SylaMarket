@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import styled from 'styled-components';
 import { useNotification } from '@/context/NotificationContext';
 import SellerLocationPrompt from '@/components/SellerLocationPrompt';
+import { CURRENCIES, defaultCurrencyForCountry } from '@/lib/currency';
 
 const CATEGORIES = ['Home', 'Music', 'Phone', 'Shoes', 'Hats', 'Other'];
 const PAYMENT_OPTIONS = [
@@ -26,7 +27,8 @@ export default function SellerUpload() {
     lowStockThreshold: '5',
     depositPercentage: '',
     paymentMethods: ['cod', 'ecocash', 'paynow'] as string[],
-        deliveryModes: ['hub'] as string[],
+            deliveryModes: ['hub'] as string[],
+    currency: 'USD',
     deliveryContribution: '',
   });
   const [images, setImages] = useState<File[]>([]);
@@ -43,7 +45,10 @@ export default function SellerUpload() {
     }
     fetch(`/api/users/seller/${sellerId}/location`)
       .then((res) => res.json())
-      .then((data) => setLocationReady(!!data.hasLocation))
+            .then((data) => {
+        setLocationReady(!!data.hasLocation);
+        setFormData((p) => ({ ...p, currency: defaultCurrencyForCountry(data.country) }));
+      })
       .catch(() => setLocationReady(false));
   }, [router]);
 
@@ -91,7 +96,8 @@ export default function SellerUpload() {
       data.append('lowStockThreshold', formData.lowStockThreshold);
       if (formData.depositPercentage.trim()) data.append('depositPercentage', formData.depositPercentage);
       data.append('paymentMethods', JSON.stringify(formData.paymentMethods));
-      data.append('deliveryModes', JSON.stringify(formData.deliveryModes));
+            data.append('deliveryModes', JSON.stringify(formData.deliveryModes));
+      data.append('currency', formData.currency);
       if (formData.deliveryContribution.trim()) data.append('deliveryContribution', formData.deliveryContribution);      data.append('sellerId', sellerId);
       images.forEach((img) => data.append('images', img));
 
@@ -145,6 +151,15 @@ export default function SellerUpload() {
               onChange={(e) => setFormData({ ...formData, productName: e.target.value })}
               required
             />
+          </div>
+
+          <div className="form-group">
+            <label>Currency</label>
+            <select className="input" value={formData.currency} onChange={(e) => setFormData({ ...formData, currency: e.target.value })}>
+              {CURRENCIES.map((c) => (
+                <option key={c.code} value={c.code}>{c.code} · {c.name}</option>
+              ))}
+            </select>
           </div>
 
           <div className="form-group">

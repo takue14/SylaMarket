@@ -239,6 +239,8 @@ export default function AdvancedFilterSidebar({
       <div className="filter-section">
         <h4>Sort By</h4>
         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                    <option value="nearest">Nearest to me</option>
+                    <option value="nearest">Nearest to me</option>
           <option value="newest">Newest First</option>
           <option value="price-low">Price: Low to High</option>
           <option value="price-high">Price: High to Low</option>

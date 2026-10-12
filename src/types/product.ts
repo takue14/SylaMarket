@@ -21,5 +21,6 @@ export interface Product {
   salePrice?: number;  lowStockThreshold?: number;
   deliveryModes?: ('hub' | 'instant')[];
   deliveryContribution?: number;
+    currency?: string;
   
 }

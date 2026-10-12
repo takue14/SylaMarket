@@ -92,6 +92,12 @@ const OrderSchema = new mongoose.Schema({
       _id: false,
     },
   ],
+
+  pickupConfirmedAt: { type: Date, default: null },
+  addressDetails: { type: String, default: '' },
+  currency: { type: String, default: 'USD' },
+  fxRate: { type: Number, default: 1 },
+
 });
 
 OrderSchema.index({ 'products.seller': 1 });

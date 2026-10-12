@@ -14,8 +14,9 @@ export async function GET() {
   const products = await Product.find({ _id: { $in: productIds } }).populate('seller', 'businessName name contact');
 
   // preserve wishlist order (most recently added first), not product-query order
-  const ordered = productIds.map((id) => products.find((p) => p._id.toString() === id)).filter(Boolean);
-
+   const ordered = productIds
+    .map((id) => products.find((p: { _id: { toString(): string } }) => p._id.toString() === String(id)))
+    .filter(Boolean);
   return NextResponse.json(ordered);
 }
 
