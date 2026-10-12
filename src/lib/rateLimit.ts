@@ -7,7 +7,10 @@ export function getClientIp(req: { headers: { get: (name: string) => string | nu
   const realIp = req.headers.get('x-real-ip');
   // Take only the first IP in a comma-separated forwarded-for chain, and
   // trim whitespace — never use the whole header verbatim as a key.
-  const candidate = realIp || forwarded?.split(',')[0]?.trim() || 'unknown';
+    // On Vercel, x-vercel-forwarded-for is set by the platform and cannot be
+  // supplied by the client. The other headers are fallbacks for local dev.
+  const vercelIp = req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  const candidate = vercelIp || realIp || forwarded?.split(',')[0]?.trim() || 'unknown';
   return candidate;
 }
 
