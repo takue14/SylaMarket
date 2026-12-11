@@ -482,6 +482,10 @@ export default function Header() {
         </button>
 
         
+        <Link href="/privacy" className="menuButton" onClick={() => setIsMenuOpen(false)}>🔒 Privacy Policy</Link>
+        <Link href="/terms" className="menuButton" onClick={() => setIsMenuOpen(false)}>📄 Terms</Link>
+        <Link href="/delete-account" className="menuButton" onClick={() => setIsMenuOpen(false)}>🗑️ Delete account</Link>
+
         <div className="divider" />
 
         {/* Theme replaces Settings */}
